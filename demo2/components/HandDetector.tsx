@@ -1,14 +1,15 @@
 
 import React, { useEffect, useRef, useState } from 'react';
-import { FilesetResolver, HandLandmarker, DrawingUtils } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/+esm';
+import { FilesetResolver, HandLandmarker, DrawingUtils } from '@mediapipe/tasks-vision';
 import { Gesture } from '../types';
 
 interface HandDetectorProps {
   onGestureUpdate: (gesture: Gesture, isHandsDetected: boolean) => void;
   isPaused: boolean;
+  onStatus: (status: string) => void;
 }
 
-const HandDetector: React.FC<HandDetectorProps> = ({ onGestureUpdate, isPaused }) => {
+const HandDetector: React.FC<HandDetectorProps> = ({ onGestureUpdate, isPaused, onStatus }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [isLoaded, setIsLoaded] = useState(false);
@@ -17,6 +18,7 @@ const HandDetector: React.FC<HandDetectorProps> = ({ onGestureUpdate, isPaused }
   const requestRef = useRef<number>(0);
   const lastDetectionTimeRef = useRef<number>(0);
   
+  const lastInference = useRef(0);
   const callbackRef = useRef(onGestureUpdate);
 
   useEffect(() => {
@@ -24,23 +26,25 @@ const HandDetector: React.FC<HandDetectorProps> = ({ onGestureUpdate, isPaused }
   }, [onGestureUpdate]);
 
   useEffect(() => {
+    let cancelled = false;
     const initMediaPipe = async () => {
       try {
-        const vision = await FilesetResolver.forVisionTasks(
-          "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.0/wasm"
-        );
-        handLandmarkerRef.current = await HandLandmarker.createFromOptions(vision, {
-          baseOptions: {
-            modelAssetPath: `https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task`,
-            delegate: "GPU"
-          },
+        const vision = await FilesetResolver.forVisionTasks('/wasm');
+        if (cancelled) return;
+        const model = await HandLandmarker.createFromOptions(vision, {
+          baseOptions: { modelAssetPath: '/models/hand_landmarker.task', delegate: 'CPU' },
           runningMode: "VIDEO",
           numHands: 2 
         });
+        if (cancelled) { model.close(); return; }
+        handLandmarkerRef.current = model;
+        onStatus('请允许摄像头权限');
         setIsLoaded(true);
-        startWebcam();
+        await startWebcam(() => cancelled);
       } catch (error) {
-        console.error("Error loading MediaPipe:", error);
+        if (cancelled) return;
+        onStatus('模型加载失败，请刷新重试');
+        console.error('Error loading MediaPipe:', error);
         setHasError(true);
       }
     };
@@ -48,22 +52,28 @@ const HandDetector: React.FC<HandDetectorProps> = ({ onGestureUpdate, isPaused }
     initMediaPipe();
 
     return () => {
+        cancelled = true;
+        handLandmarkerRef.current?.close();
+        handLandmarkerRef.current = null;
         if(requestRef.current) cancelAnimationFrame(requestRef.current);
     };
   }, []);
 
-  const startWebcam = async () => {
+  const startWebcam = async (cancelled: () => boolean) => {
     if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { width: 640, height: 480, facingMode: "user" }
         });
+        if (cancelled()) { stream.getTracks().forEach(track => track.stop()); return; }
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
+          onStatus('摄像头已连接，等待画面');
           videoRef.current.addEventListener("loadeddata", predictWebcam);
         }
       } catch (err) {
-        console.error("Webcam error:", err);
+        onStatus(err?.name === 'NotAllowedError' ? '摄像头权限被拒绝，请在浏览器允许后刷新' : '摄像头无法打开，请检查设备后刷新');
+        console.error('Webcam error:', err);
         setHasError(true);
       }
     }
@@ -138,11 +148,12 @@ const HandDetector: React.FC<HandDetectorProps> = ({ onGestureUpdate, isPaused }
     if (!ctx) return;
 
     if (video.videoWidth > 0 && video.videoHeight > 0) {
-        canvas.width = video.videoWidth;
-        canvas.height = video.videoHeight;
+        if (canvas.width !== video.videoWidth) canvas.width = video.videoWidth;
+        if (canvas.height !== video.videoHeight) canvas.height = video.videoHeight;
         
         let startTimeMs = performance.now();
-        if (lastDetectionTimeRef.current !== video.currentTime) {
+        if (startTimeMs - lastInference.current >= 80 && lastDetectionTimeRef.current !== video.currentTime) {
+            lastInference.current = startTimeMs;
             lastDetectionTimeRef.current = video.currentTime;
             try {
               const results = handLandmarkerRef.current.detectForVideo(video, startTimeMs);
@@ -152,6 +163,7 @@ const HandDetector: React.FC<HandDetectorProps> = ({ onGestureUpdate, isPaused }
               const hasHands = !!(results.landmarks && results.landmarks.length > 0);
               let currentGesture = Gesture.NONE;
 
+              onStatus(hasHands ? '已检测到手' : '请把手放进摄像头画面');
               if (hasHands) {
                   // Visualize
                   for (const landmarks of results.landmarks) {
@@ -170,7 +182,8 @@ const HandDetector: React.FC<HandDetectorProps> = ({ onGestureUpdate, isPaused }
                   callbackRef.current(currentGesture, hasHands);
               }
             } catch (e) {
-              console.warn("Detection error", e);
+              onStatus('手势识别失败，请刷新重试');
+              console.warn('Detection error', e);
             }
         }
     }
@@ -187,10 +200,14 @@ const HandDetector: React.FC<HandDetectorProps> = ({ onGestureUpdate, isPaused }
          <div className="text-[10px] text-red-500 text-center px-1">CAMERA/MODEL ERROR</div>
       )}
       
-      <video ref={videoRef} autoPlay playsInline className={`absolute w-full h-full object-cover transform -scale-x-100 ${!isLoaded ? 'opacity-0' : 'opacity-100'}`} />
+      <video ref={videoRef} autoPlay muted playsInline className={`absolute w-full h-full object-cover transform -scale-x-100 ${!isLoaded ? 'opacity-0' : 'opacity-100'}`} />
       <canvas ref={canvasRef} className="absolute w-full h-full object-cover transform -scale-x-100" />
     </div>
   );
 };
 
 export default HandDetector;
+
+
+
+
