@@ -4,7 +4,8 @@
   "description": "Signaling server for LAN Hand Battle",
   "main": "index.js",
   "scripts": {
-    "start": "node index.js"
+    "start": "node index.js",
+    "start:webrtc": "node webrtc.js"
   },
   "dependencies": {
     "cors": "^2.8.5",

@@ -1,37 +1,31 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Demo 2 · 手势对战
 
-# Run and deploy your AI Studio app
+单机练习和局域网双人对战共用一套手势。使用 Node.js 22。以下 Windows PowerShell 命令在 `demo2` 目录执行。
 
-This contains everything you need to run your app locally.
+## 单机练习
 
-View your app in AI Studio: https://ai.studio/apps/drive/1sBqTxVL7sRsoqxg-2JudIanACdrLWAA0
+```powershell
+npm.cmd ci --registry=https://registry.npmjs.org --replace-registry-host=always
+npm.cmd run dev
+```
 
-## Run Locally
-
-**Prerequisites:**  Node.js
-
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+打开终端显示的 localhost 地址，允许浏览器使用摄像头。页面会显示手势模型和摄像头状态。MediaPipe WASM 和手势模型由项目本地提供，游玩无需 Gemini 密钥。
 
 ## 同一 Wi-Fi 双人对战
 
-房主在 handGame/demo2 目录打开 PowerShell。首次运行先执行以下两条命令安装页面和共享 Socket.IO 服务的依赖。
+1. 房主安装上面的页面依赖，再安装共享对战服务的依赖：
 
-```powershell
-npm.cmd ci
-npm.cmd ci --prefix ../lan-game/server
-```
+   ```powershell
+   npm.cmd ci --prefix ../lan-game/server --registry=https://registry.npmjs.org --replace-registry-host=always
+   ```
 
-原来的本机启动命令为 `npm.cmd run dev`，打开终端打印的 localhost 地址即可单机游玩。
+2. 用 PowerShell 7 执行 `pwsh -File ./lan.ps1`。如果电脑有多个网卡，用 `-Address` 指定 Wi-Fi 网卡的实际 IPv4，例如 `pwsh -File ./lan.ps1 -Address 192.168.1.20`。保持终端打开，允许 Node.js 在 Windows 专用网络上接受连接。
+3. 脚本会在 `.lan/` 生成有效期 60 天的本地证书。房主和朋友都需要在测试设备上信任 `.lan/handGame.cer`。Windows 可导入当前用户的「受信任的根证书颁发机构」。含私钥的 `.lan/server.pfx` 保存在房主电脑。更新证书时移除旧的 `server.pfx` 后重启脚本，再信任新证书。
+4. 房主打开 `https://localhost:3443`，朋友打开终端显示的 Network 地址。双方允许摄像头权限，进入「双人联机」。一方创建房间，另一方输入六位房间码加入，双方点「准备」。
+5. 握拳至少半秒，再伸出食指和中指可施放雷击。每次命中扣 25 HP，全技能共用 1 秒冷却。结算后双方点「再来一局」即可满血重开。
 
-联机时使用 PowerShell 7 执行 `pwsh -File ./lan.ps1`。多网卡电脑可以用 `-Address 192.168.1.20` 指定房主实际的 Wi-Fi IPv4 地址。保持终端打开，允许 Windows 防火墙在专用网络上接受连接。两台设备都需要能访问原游戏使用的 MediaPipe CDN 和模型下载地址。
+摄像头需要 localhost 或浏览器信任的 HTTPS。画面黑屏时，先确认浏览器信任证书、站点和系统都已授权摄像头，并检查摄像头是否被其他应用占用。网页无法打开时，检查两台设备能否在同一 Wi-Fi 中互访。
 
-脚本生成有效期 60 天的本地证书。将 **.lan/handGame.cer** 私下传给朋友，在测试设备上安装并信任此证书（Windows 可导入当前用户的“受信任的根证书颁发机构”）。私钥 server.pfx 留在房主电脑。证书过期后删除 .lan/server.pfx 并重启脚本，再次安装新证书。测试结束可移除信任。设备若限制自签证书，请使用该设备信任且包含房主地址的服务器证书。
+## 构建
 
-房主打开 https://localhost:3443 ，朋友在同一 Wi-Fi 打开终端显示的 Network 地址，例如 https://192.168.1.20:3443 。两人授权摄像头，点击“双人联机”。房主点击“创建房间”，朋友输入六位房间码并点击“加入房间”。双方点击“准备”后用原有手势蓄力、释放。每次命中扣 25 HP，冷却一秒。结算后双方点击“再来一局”即可重开，也可以返回大厅。摄像头画面和手部坐标只在各自设备处理。
+`npm.cmd run build` 生成 `dist/`。双人房间需要同源 Socket.IO 服务，`npm.cmd run preview` 仅预览静态页面。若要用共享服务提供构建产物，参见 [服务说明](../lan-game/README.md#预览-demo2-构建产物)。

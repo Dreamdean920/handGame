@@ -1,20 +1,16 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Demo 1 · 手势施法原型
 
-# Run and deploy your AI Studio app
+早期单机版本，用浏览器摄像头识别手势并显示技能特效和战斗播报。当前主试玩入口是 [demo2](../demo2/README.md)。
 
-This contains everything you need to run your app locally.
+## 本机运行
 
-View your app in AI Studio: https://ai.studio/apps/drive/1sBqTxVL7sRsoqxg-2JudIanACdrLWAA0
+使用 Node.js 22。在 `demo1` 目录执行：
 
-## Run Locally
+```sh
+npm install
+npm run dev
+```
 
-**Prerequisites:**  Node.js
+打开终端显示的 localhost 地址，允许使用摄像头。MediaPipe 运行时和模型由浏览器从 jsDelivr 和 Google Storage 加载。
 
-
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+默认使用内置战斗播报。若要在本地试用 Gemini 播报，可在 `demo1/.env.local` 设置 `GEMINI_API_KEY` 后重启。Vite 会把该密钥写入前端构建产物，公开构建请使用空密钥。
