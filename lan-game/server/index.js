@@ -1,40 +1,19 @@
-const express = require("express");
-const http = require("http");
-const app = express();
-const server = http.createServer(app);
-const socket = require("socket.io");
-const io = socket(server, {
-    cors: {
-        origin: "*",
-        methods: [ "GET", "POST" ]
-    }
-});
+const express = require('express');
+const {Server} = require('socket.io');
+const {randomInt} = require('crypto');
+const fs = require('fs');
+const path = require('path');
+async function start() {
+  const {SKILLS} = await import('../client/arena/rules.mjs');
+  const app = express();
+  app.use(express.static(path.join(__dirname,process.env.DEMO2_PUBLIC ? '../../demo2/dist' : '../client/arena')));
+  const tls = process.env.TLS_CERT || process.env.TLS_KEY;
+  const server = tls ? require('https').createServer({
+    cert: fs.readFileSync(process.env.TLS_CERT), key: fs.readFileSync(process.env.TLS_KEY)
+  }, app) : require('http').createServer(app);
+  require('./battle.cjs')(server,SKILLS);
+  server.listen(Number(process.env.PORT||5000),process.env.DEMO2_PUBLIC ? '127.0.0.1' : '0.0.0.0',()=>console.log('HandGame listening',server.address()));
+}
+start();
 
-const users = {};
-
-io.on("connection", (socket) => {
-    console.log(`User Connected: ${socket.id}`);
-
-    socket.on("join", (username) => {
-        users[socket.id] = username || `Ronin-${socket.id.substr(0, 4)}`;
-        io.emit("allUsers", users);
-        console.log(`${users[socket.id]} joined.`);
-    });
-
-    socket.on("disconnect", () => {
-        delete users[socket.id];
-        io.emit("allUsers", users);
-        console.log(`User Disconnected: ${socket.id}`);
-    });
-
-    socket.on("callUser", (data) => {
-        io.to(data.userToCall).emit("hey", { signal: data.signalData, from: data.from, name: users[data.from] });
-    });
-
-    socket.on("acceptCall", (data) => {
-        io.to(data.to).emit("callAccepted", data.signal);
-    });
-});
-
-server.listen(5000, () => console.log("Server is running on port 5000"));
 

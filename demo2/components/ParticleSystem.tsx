@@ -142,8 +142,8 @@ const ParticleSystem = forwardRef<ParticleSystemHandle, {}>((props, ref) => {
     if (!ctx) return;
 
     const update = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+      if (canvas.width !== window.innerWidth) canvas.width = window.innerWidth;
+      if (canvas.height !== window.innerHeight) canvas.height = window.innerHeight;
       const cx = canvas.width / 2;
       const cy = canvas.height / 2;
 

@@ -19,12 +19,46 @@ const App: React.FC = () => {
   const [feedbackText, setFeedbackText] = useState("");
   const [isHelpOpen, setIsHelpOpen] = useState(false);
   
+  const [cameraStatus, setCameraStatus] = useState('正在加载手势模型');
+  const cameraReady = cameraStatus === '已检测到手' || cameraStatus === '请把手放进摄像头画面';
+  const lastHandTime = useRef(0);
   const chargeStartTime = useRef<number>(0);
   const readyStartTime = useRef<number>(0);
   const stunStartTime = useRef<number>(0);
   const currentGestureRef = useRef<Gesture>(Gesture.NONE);
   const particleSystemRef = useRef<ParticleSystemHandle>(null);
 
+  const socket = useRef<any>(null);
+  const [online, setOnline] = useState(false);
+  const [room, setRoom] = useState<any>(null);
+  const [code, setCode] = useState('');
+  const [notice, setNotice] = useState('');
+  const lastHit = useRef('');
+  const requestNumber = useRef(0);
+  const connect = () => {
+    if (socket.current) return;
+    if (!(window as any).io) { setOnline(true); setNotice("联机服务未加载，请检查服务依赖并刷新页面"); return; }
+    const client = (window as any).io({reconnection:false});
+    socket.current = client;
+    setOnline(true);
+    client.on('notice',setNotice);
+    client.on('connect_error',()=>setNotice('连接失败，请返回单机后重试'));
+    client.on('disconnect',()=>{setRoom(null);setNotice('连接已断开');});
+    client.on('left',(message:string)=>{setRoom(null);setNotice(message);lastHit.current='';});
+    client.on('state',(state:any)=>{
+      setRoom(state);setNotice('');
+      const hit=state.hit;
+      if(hit && lastHit.current!==hit.from+hit.castId){
+        lastHit.current=hit.from+hit.castId;
+        const skill=SKILLS.find(s=>s.id===hit.skillId);
+        if(skill && hit.from!==client.id){
+          particleSystemRef.current?.emitBurst(innerWidth/2,innerHeight/2,skill.element);
+          audioService.playSkillSound(skill.element);
+          addLog('对手施放 '+skill.name,'cast');
+        }
+      }
+    });
+  };
   const addLog = (text: string, type: 'info' | 'damage' | 'error' | 'cast' = 'info') => {
     setLogs(prev => [{
       id: Math.random().toString(),
@@ -35,6 +69,9 @@ const App: React.FC = () => {
   };
 
   const handleGestureUpdate = useCallback((gesture: Gesture, isHandsDetected: boolean) => {
+    if (online && room?.phase !== 'active') return;
+    if (isHandsDetected) lastHandTime.current = Date.now();
+    if (!isHandsDetected && Date.now() - lastHandTime.current < 350) return;
     currentGestureRef.current = gesture;
 
     if (gameState === 'STUNNED') {
@@ -119,9 +156,10 @@ const App: React.FC = () => {
       }
     }
 
-  }, [gameState, candidateSkills, primaryCandidate]);
+  }, [gameState, candidateSkills, primaryCandidate, online, room]);
 
   const executeCast = (skill: Skill) => {
+    if (online) socket.current.emit('cast',{skillId:skill.id,castId:String(++requestNumber.current)});
     setGameState('CASTING');
     setLastCastSkill(skill);
     setFeedbackText(""); // Clear center text to show the big splash
@@ -130,7 +168,7 @@ const App: React.FC = () => {
     audioService.playSkillSound(skill.element);
 
     const dmg = skill.effects.find(e => e.type === 'damage')?.value || 0;
-    addLog(`${skill.name}: ${dmg} DAMAGE`, 'damage');
+    addLog(online ? skill.name : `${skill.name}: ${dmg} DAMAGE`, 'damage');
     
     setTimeout(() => {
       setGameState('IDLE');
@@ -144,6 +182,23 @@ const App: React.FC = () => {
 
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-[#0a0a0a] text-paper-white select-none font-sans">
+      <section style={{position:'absolute',top:'15%',left:8,zIndex:45,background:'#171318ed',color:'white',padding:8,borderLeft:'3px solid #e74c3c',maxWidth:'92vw'}}>
+        {!online ? <button onClick={connect}>双人联机</button> : <>
+          {room ? <>
+            <strong>房间 {room.code}</strong><div>{room.phase==='active' ? '对决中 · 握拳半秒，再伸出食指和中指施放雷击' : room.phase==='waiting' ? '等待双方准备' : '本局结束'}</div><div>{cameraStatus}</div>
+            {room.players.map((p:any)=><div key={p.id}>{p.id===socket.current.id?'我方':'对方'} <progress max={100} value={p.hp}/> {p.hp} HP {p.ready?'已准备':''}</div>)}
+            {room.phase==='ended' && <b>{room.winner===socket.current.id?'胜利':'落败'}</b>}
+            {room.phase!=='active' && <button disabled={!cameraReady} onClick={()=>socket.current.emit('ready')}>{room.phase==='ended'?'再来一局':cameraReady?'准备':'等待摄像头就绪'}</button>}
+            <button onClick={()=>socket.current.emit('leave')}>返回大厅</button>
+          </> : <>
+            <button onClick={()=>socket.current?.emit('create')}>创建房间</button>
+            <input aria-label="房间码" placeholder="六位房间码" style={{color:'black',width:100}} value={code} maxLength={6} onChange={e=>setCode(e.target.value)}/>
+            <button onClick={()=>socket.current?.emit('join',code)}>加入房间</button>
+            <button onClick={()=>{socket.current?.disconnect();socket.current=null;setOnline(false);setNotice('');}}>返回单机</button>
+          </>}
+          <div role="status">{notice}</div>
+        </>}
+      </section>
       <ParticleSystem ref={particleSystemRef} />
       
       {/* Anime Action Lines Background (Only when Casting) */}
@@ -211,7 +266,7 @@ const App: React.FC = () => {
       <div className="absolute bottom-6 right-6 z-40 flex flex-col items-end gap-2">
         {/* Camera Widget */}
         <div className="w-52 h-40 bg-black border-4 border-double border-gray-600 shadow-2xl relative overflow-hidden group">
-          <HandDetector onGestureUpdate={handleGestureUpdate} isPaused={isHelpOpen} />
+          <HandDetector onStatus={setCameraStatus} onGestureUpdate={handleGestureUpdate} isPaused={isHelpOpen} />
           <div className="absolute top-0 right-0 bg-slayer-red text-white text-[10px] px-2 py-0.5 font-bold tracking-wider pointer-events-none">
             VISION
           </div>
@@ -235,3 +290,8 @@ const App: React.FC = () => {
 };
 
 export default App;
+
+
+
+
+
